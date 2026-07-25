@@ -1,7 +1,8 @@
 fastapi==0.110.0
 uvicorn[standard]==0.29.0
-langgraph==0.0.31
+langgraph
 langchain-core
+langchain-openai
 mcp
 yfinance
 pandas==2.2.1
