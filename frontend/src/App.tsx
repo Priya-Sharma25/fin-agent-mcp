@@ -1,5 +1,7 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Send, Terminal, Loader2, Code2, Database, AlertCircle, CheckCircle2 } from 'lucide-react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { Send, Terminal, Loader2, Code2, Database, AlertCircle, CheckCircle2, LineChart as LineChartIcon } from 'lucide-react';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import Papa from 'papaparse';
 
 type TraceEvent = {
   id: string;
@@ -15,6 +17,40 @@ type Message = {
   id: string;
   role: 'user' | 'agent';
   content: string;
+};
+
+const ChartViewer = ({ csvData }: { csvData: string }) => {
+  const chartData = useMemo(() => {
+    if (!csvData) return [];
+    try {
+      const parsed = Papa.parse(csvData.trim(), { header: true, skipEmptyLines: true });
+      return parsed.data.map((row: any) => ({
+        Date: row.Date ? row.Date.split(' ')[0] : row.Datetime ? row.Datetime.split(' ')[0] : '',
+        Close: parseFloat(row.Close)
+      })).filter((row: any) => !isNaN(row.Close));
+    } catch (e) {
+      return [];
+    }
+  }, [csvData]);
+
+  if (chartData.length === 0) return <div className="text-xs text-slate-500">No chart data available.</div>;
+
+  return (
+    <div className="h-48 w-full mt-3 bg-slate-950 rounded-lg p-2 border border-emerald-900/30">
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={chartData} margin={{ top: 5, right: 5, bottom: 5, left: -20 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+          <XAxis dataKey="Date" stroke="#475569" fontSize={10} tickMargin={8} minTickGap={20} />
+          <YAxis stroke="#475569" fontSize={10} domain={['auto', 'auto']} />
+          <Tooltip 
+            contentStyle={{ backgroundColor: '#0f172a', border: '1px solid #334155', borderRadius: '8px', fontSize: '12px', color: '#f8fafc' }}
+            itemStyle={{ color: '#34d399' }}
+          />
+          <Line type="monotone" dataKey="Close" stroke="#10b981" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  );
 };
 
 export default function App() {
@@ -42,7 +78,6 @@ export default function App() {
   }, [traces]);
 
   useEffect(() => {
-    // Connect to WebSocket
     const ws = new WebSocket('ws://127.0.0.1:8000/ws/chat');
     
     ws.onopen = () => {
@@ -72,7 +107,6 @@ export default function App() {
           setIsProcessing(false);
           setTraces((prev) => [...prev, traceEvent]);
         } else {
-          // Add to trace visualizer
           setTraces((prev) => [...prev, traceEvent]);
         }
       } catch (err) {
@@ -99,17 +133,16 @@ export default function App() {
     setMessages((prev) => [...prev, newMessage]);
     setInput('');
     setIsProcessing(true);
-    setTraces([]); // clear previous traces for new run
+    setTraces([]);
     
-    // Create empty agent message ready to receive tokens
     setMessages((prev) => [...prev, { id: 'temp-agent', role: 'agent', content: '' }]);
-    
     socket.send(JSON.stringify({ query: newMessage.content }));
   };
 
   const renderTraceIcon = (type: string, toolName?: string) => {
     if (type === 'error') return <AlertCircle className="w-4 h-4 text-rose-500" />;
     if (type === 'done') return <CheckCircle2 className="w-4 h-4 text-emerald-500" />;
+    if (toolName === 'fetch_historical_prices') return <LineChartIcon className="w-4 h-4 text-purple-400" />;
     if (toolName?.includes('code') || toolName?.includes('python')) return <Code2 className="w-4 h-4 text-blue-400" />;
     return <Database className="w-4 h-4 text-amber-400" />;
   };
@@ -169,7 +202,7 @@ export default function App() {
       </div>
 
       {/* Trace Visualizer Side Panel */}
-      <div className="w-[400px] flex flex-col bg-slate-900 shadow-[-10px_0_30px_-15px_rgba(0,0,0,0.5)] z-10 relative">
+      <div className="w-[450px] flex flex-col bg-slate-900 shadow-[-10px_0_30px_-15px_rgba(0,0,0,0.5)] z-10 relative">
         <header className="px-6 py-4 border-b border-slate-800 flex items-center space-x-2 bg-slate-900/80 backdrop-blur-sm sticky top-0">
           <Terminal className="w-5 h-5 text-emerald-400" />
           <h2 className="text-lg font-medium text-slate-200">Trace Visualizer</h2>
@@ -179,7 +212,7 @@ export default function App() {
           </span>}
         </header>
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-3 font-mono text-sm">
+        <div className="flex-1 overflow-y-auto p-4 space-y-4 font-mono text-sm">
           {traces.length === 0 && !isProcessing && (
             <div className="h-full flex flex-col items-center justify-center text-slate-500 space-y-3 opacity-50">
               <Terminal className="w-12 h-12" />
@@ -204,15 +237,20 @@ export default function App() {
               );
             }
             if (trace.type === 'tool_end') {
+              const isChartData = trace.tool === 'fetch_historical_prices' && trace.output;
               return (
                 <div key={trace.id} className="bg-emerald-950/20 border border-emerald-900/30 rounded-lg p-3">
                   <div className="flex items-center space-x-2 mb-2">
                     <CheckCircle2 className="w-4 h-4 text-emerald-500" />
                     <span className="font-semibold text-emerald-400">Completed: {trace.tool}</span>
                   </div>
-                  <div className="max-h-[150px] overflow-y-auto mt-2 pl-3 border-l-2 border-emerald-800/50 text-slate-400 text-xs custom-scrollbar">
-                    {trace.output}
-                  </div>
+                  {isChartData ? (
+                    <ChartViewer csvData={trace.output!} />
+                  ) : (
+                    <div className="max-h-[150px] overflow-y-auto mt-2 pl-3 border-l-2 border-emerald-800/50 text-slate-400 text-xs custom-scrollbar">
+                      {trace.output}
+                    </div>
+                  )}
                 </div>
               );
             }
