@@ -9,10 +9,56 @@ An autonomous financial research assistant powered by LangGraph and MCP. It fetc
 - **Real-time Streaming**: WebSockets for live token-by-token reasoning traces.
 - **Modern UI**: React and Tailwind CSS frontend with Recharts visualization.
 
+## Screenshots
+
+<!-- TODO: Add screenshots here -->
+
 ## Tech Stack
 - **Backend**: Python 3.11+, FastAPI, LangGraph, Model Context Protocol (MCP)
 - **Frontend**: React (TypeScript), Vite, Tailwind CSS, Recharts
 - **Libraries**: yfinance, pandas, websockets
 
 ## Setup
-(To be updated as development progresses)
+
+### Prerequisites
+- Python 3.11+
+- Node.js 18+
+- An OpenAI API Key (for GPT-4o)
+
+### Backend
+```bash
+cd backend
+
+# Create virtual environment
+python3 -m venv venv
+source venv/bin/activate  # On Windows: venv\Scripts\activate
+
+# Install dependencies
+pip install -r requirements.txt
+
+# Configure your API key
+cp .env.example .env
+# Edit .env and replace the placeholder with your actual OpenAI API key
+
+# Start the server
+uvicorn main:app --reload
+
+### No API Key? Run the Mock Server
+If you don't have an OpenAI API key but want to see the UI, animations, and charts in action, you can run the mock server instead:
+```bash
+uvicorn mock_server:app --reload
+```
+
+
+### Frontend
+```bash
+cd frontend
+
+# Install dependencies
+npm install
+
+# Start the dev server
+npm run dev
+```
+
+Open the Vite URL (usually http://localhost:5173) in your browser and start chatting with the agent!

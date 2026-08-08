@@ -2,7 +2,6 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from langchain_core.messages import HumanMessage
 import json
-import asyncio
 import os
 
 from agent import app as agent_app
@@ -37,19 +36,25 @@ async def websocket_chat(websocket: WebSocket):
         await websocket.close()
         return
 
+    # Maintain conversation history per WebSocket session
+    conversation_history = []
+
     try:
         while True:
             data = await websocket.receive_text()
             try:
                 query_data = json.loads(data)
                 query = query_data.get("query", "")
-            except:
+            except (json.JSONDecodeError, ValueError):
                 query = data
             
             if not query:
                 continue
+
+            # Append the new user message to the persistent history
+            conversation_history.append(HumanMessage(content=query))
                 
-            state = {"messages": [HumanMessage(content=query)], "retry_count": 0}
+            state = {"messages": conversation_history.copy(), "retry_count": 0}
             
             # Use LangGraph's astream_events to get granular trace details
             async for event in agent_app.astream_events(state, version="v2"):
@@ -90,14 +95,22 @@ async def websocket_chat(websocket: WebSocket):
                         "tool": event["name"],
                         "output": output_str
                     })
-                    
+
+            # After the stream completes, extract the final AI response and 
+            # append it to conversation history for context in the next turn
+            final_state = await agent_app.ainvoke({"messages": conversation_history.copy(), "retry_count": 0})
+            if final_state and "messages" in final_state:
+                # Add all new messages (AI responses, tool calls/results) to history
+                new_messages = final_state["messages"][len(conversation_history):]
+                conversation_history.extend(new_messages)
+
             await websocket.send_json({"type": "done"})
             
     except WebSocketDisconnect:
         print("Client disconnected")
     except Exception as e:
-        await websocket.send_json({"type": "error", "content": f"Server Error: {str(e)}"})
         try:
+            await websocket.send_json({"type": "error", "content": f"Server Error: {str(e)}"})
             await websocket.close()
-        except:
+        except Exception:
             pass

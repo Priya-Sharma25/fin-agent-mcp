@@ -1,5 +1,5 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { Send, Terminal, Loader2, Code2, Database, AlertCircle, CheckCircle2, LineChart as LineChartIcon } from 'lucide-react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import { Send, Terminal, Loader2, Code2, Database, AlertCircle, CheckCircle2, LineChart as LineChartIcon, WifiOff } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import Papa from 'papaparse';
 
@@ -60,10 +60,18 @@ export default function App() {
   const [input, setInput] = useState('');
   const [traces, setTraces] = useState<TraceEvent[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [socket, setSocket] = useState<WebSocket | null>(null);
+  const [isConnected, setIsConnected] = useState(false);
+  const [connectionError, setConnectionError] = useState(false);
 
+  const socketRef = useRef<WebSocket | null>(null);
+  const isProcessingRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const tracesEndRef = useRef<HTMLDivElement>(null);
+
+  // Keep the ref in sync with the state
+  useEffect(() => {
+    isProcessingRef.current = isProcessing;
+  }, [isProcessing]);
 
   const scrollToBottom = (ref: React.RefObject<HTMLDivElement>) => {
     ref.current?.scrollIntoView({ behavior: 'smooth' });
@@ -77,12 +85,15 @@ export default function App() {
     scrollToBottom(tracesEndRef);
   }, [traces]);
 
+  // WebSocket connection — runs ONCE on mount, no dependency on isProcessing
   useEffect(() => {
     const ws = new WebSocket('ws://127.0.0.1:8000/ws/chat');
     
     ws.onopen = () => {
       console.log('Connected to agent WebSocket');
-      setSocket(ws);
+      socketRef.current = ws;
+      setIsConnected(true);
+      setConnectionError(false);
     };
     
     ws.onmessage = (event) => {
@@ -93,12 +104,13 @@ export default function App() {
         if (data.type === 'token') {
           setMessages((prev) => {
             const lastMsg = prev[prev.length - 1];
-            if (lastMsg && lastMsg.role === 'agent' && isProcessing) {
+            // Use ref to read isProcessing without stale closure
+            if (lastMsg && lastMsg.role === 'agent' && isProcessingRef.current) {
               return [
                 ...prev.slice(0, -1),
                 { ...lastMsg, content: lastMsg.content + data.content }
               ];
-            } else if (isProcessing) {
+            } else if (isProcessingRef.current) {
               return [...prev, { id: traceEvent.id, role: 'agent', content: data.content }];
             }
             return prev;
@@ -114,20 +126,28 @@ export default function App() {
       }
     };
     
+    ws.onerror = () => {
+      console.error('WebSocket connection failed');
+      setConnectionError(true);
+      setIsConnected(false);
+    };
+
     ws.onclose = () => {
       console.log('Disconnected from agent WebSocket');
-      setSocket(null);
+      socketRef.current = null;
+      setIsConnected(false);
       setIsProcessing(false);
     };
 
     return () => {
       ws.close();
     };
-  }, [isProcessing]);
+  }, []); // Empty dependency array — connect once on mount
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = useCallback((e: React.FormEvent) => {
     e.preventDefault();
-    if (!input.trim() || !socket || socket.readyState !== WebSocket.OPEN) return;
+    const ws = socketRef.current;
+    if (!input.trim() || !ws || ws.readyState !== WebSocket.OPEN) return;
     
     const newMessage: Message = { id: Date.now().toString(), role: 'user', content: input };
     setMessages((prev) => [...prev, newMessage]);
@@ -136,8 +156,8 @@ export default function App() {
     setTraces([]);
     
     setMessages((prev) => [...prev, { id: 'temp-agent', role: 'agent', content: '' }]);
-    socket.send(JSON.stringify({ query: newMessage.content }));
-  };
+    ws.send(JSON.stringify({ query: newMessage.content }));
+  }, [input]);
 
   const renderTraceIcon = (type: string, toolName?: string) => {
     if (type === 'error') return <AlertCircle className="w-4 h-4 text-rose-500" />;
@@ -152,12 +172,30 @@ export default function App() {
       
       {/* Main Chat Area */}
       <div className="flex flex-col flex-1 border-r border-slate-800">
-        <header className="px-6 py-4 border-b border-slate-800 bg-slate-900/50 backdrop-blur-sm">
-          <h1 className="text-xl font-semibold bg-gradient-to-r from-blue-400 to-emerald-400 bg-clip-text text-transparent">
-            Autonomous Financial Agent
-          </h1>
-          <p className="text-sm text-slate-400">Powered by LangGraph & MCP</p>
+        <header className="px-6 py-4 border-b border-slate-800 bg-slate-900/50 backdrop-blur-sm flex items-center justify-between">
+          <div>
+            <h1 className="text-xl font-semibold bg-gradient-to-r from-blue-400 to-emerald-400 bg-clip-text text-transparent">
+              Autonomous Financial Agent
+            </h1>
+            <p className="text-sm text-slate-400">Powered by LangGraph & MCP</p>
+          </div>
+          {/* Connection status indicator */}
+          <div className="flex items-center space-x-2">
+            <span className={`inline-flex h-2.5 w-2.5 rounded-full ${isConnected ? 'bg-emerald-500' : 'bg-rose-500'}`}></span>
+            <span className="text-xs text-slate-400">{isConnected ? 'Connected' : 'Disconnected'}</span>
+          </div>
         </header>
+
+        {/* Connection error banner */}
+        {connectionError && (
+          <div className="mx-4 mt-4 px-4 py-3 bg-rose-950/50 border border-rose-900/50 rounded-lg flex items-center space-x-3">
+            <WifiOff className="w-5 h-5 text-rose-400 flex-shrink-0" />
+            <div>
+              <p className="text-sm text-rose-300 font-medium">Cannot connect to backend</p>
+              <p className="text-xs text-rose-400/80">Make sure the FastAPI server is running on port 8000.</p>
+            </div>
+          </div>
+        )}
         
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           {messages.map((msg) => (
@@ -186,13 +224,13 @@ export default function App() {
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              disabled={isProcessing}
-              placeholder={isProcessing ? "Agent is working..." : "Analyze AAPL's 1-month trend..."}
+              disabled={isProcessing || !isConnected}
+              placeholder={!isConnected ? "Waiting for backend..." : isProcessing ? "Agent is working..." : "Analyze AAPL's 1-month trend..."}
               className="w-full bg-slate-950 border border-slate-700 rounded-full py-3.5 pl-6 pr-14 text-slate-200 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all shadow-inner"
             />
             <button
               type="submit"
-              disabled={isProcessing || !input.trim()}
+              disabled={isProcessing || !input.trim() || !isConnected}
               className="absolute right-2 p-2.5 rounded-full bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-50 disabled:hover:bg-blue-600 transition-colors"
             >
               <Send className="w-4 h-4" />

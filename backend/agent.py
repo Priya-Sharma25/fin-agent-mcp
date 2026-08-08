@@ -43,11 +43,20 @@ class AgentState(TypedDict):
     retry_count: int
 
 # --- 3. Node Implementations ---
+# Lazy-initialize the LLM so the module can load without an API key
+_llm_with_tools = None
+
+def _get_llm():
+    """Initialize the LLM once on first use (lazy initialization)."""
+    global _llm_with_tools
+    if _llm_with_tools is None:
+        llm = ChatOpenAI(model="gpt-4o", temperature=0)
+        _llm_with_tools = llm.bind_tools(tools_list)
+    return _llm_with_tools
+
 def agent_node(state: AgentState):
-    # We use GPT-4o as it excels at tool calling. (Requires OPENAI_API_KEY in .env)
-    llm = ChatOpenAI(model="gpt-4o", temperature=0)
-    llm_with_tools = llm.bind_tools(tools_list)
-    
+    """Invoke the LLM with the current message history."""
+    llm_with_tools = _get_llm()
     response = llm_with_tools.invoke(state["messages"])
     return {"messages": [response]}
 
@@ -88,10 +97,12 @@ def tools_node(state: AgentState):
                 name=tool_name
             ))
             
-    # Update retry count if there's an error
+    # Update retry count: increment on error, reset on success
     retry_count = state.get("retry_count", 0)
     if has_error:
         retry_count += 1
+    else:
+        retry_count = 0
         
     return {"messages": tool_responses, "retry_count": retry_count}
 

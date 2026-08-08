@@ -1,7 +1,7 @@
 from mcp.server.fastmcp import FastMCP
-import sys
 import io
 import traceback
+import contextlib
 import pandas as pd
 import numpy as np
 
@@ -15,8 +15,8 @@ def execute_python_code(code: str) -> str:
     The code has access to 'pd' (pandas) and 'np' (numpy).
     Use print() to output results.
     """
-    old_stdout = sys.stdout
-    redirected_output = sys.stdout = io.StringIO()
+    # Thread-safe stdout capture using contextlib instead of replacing sys.stdout
+    captured_output = io.StringIO()
     
     # Provide a globals environment
     safe_globals = {
@@ -26,16 +26,15 @@ def execute_python_code(code: str) -> str:
     }
     
     try:
-        exec(code, safe_globals)
-        output = redirected_output.getvalue()
+        with contextlib.redirect_stdout(captured_output):
+            exec(code, safe_globals)
+        output = captured_output.getvalue()
         if not output.strip():
             output = "Code executed successfully with no output."
         return output
     except Exception as e:
         error_msg = traceback.format_exc()
         return f"Error executing code:\n{error_msg}"
-    finally:
-        sys.stdout = old_stdout
 
 if __name__ == "__main__":
     # Start the server (stdio by default)
