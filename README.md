@@ -11,7 +11,8 @@ An autonomous financial research assistant powered by LangGraph and MCP. It fetc
 
 ## Screenshots
 
-<!-- TODO: Add screenshots here -->
+<img width="1866" height="1074" alt="image" src="https://github.com/user-attachments/assets/23d80415-4f19-42d7-ba28-28af7f287bb1" />
+
 
 ## Tech Stack
 - **Backend**: Python 3.11+, FastAPI, LangGraph, Model Context Protocol (MCP)
